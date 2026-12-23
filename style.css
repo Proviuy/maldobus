@@ -42,3 +42,41 @@
 /* Suggestion tray stays separate from the active input so users can continue typing. */
 @media(min-width:721px){.trip-suggestions{top:100px;max-height:calc(100% - 108px)}.trip-suggestions[data-field="destination"]{top:157px;max-height:calc(100% - 165px)}}
 @media(max-width:720px){.trip-suggestions{top:auto;bottom:calc(100% + 42px);max-height:min(36dvh,295px);left:9px;right:9px;box-shadow:0 5px 20px #38040e30}}
+
+
+/* Bandeja móvil de líneas: dos alturas, sin cambiar el planificador ni el escritorio. */
+.line-sheet-toggle{display:none}
+@media(max-width:720px){
+  .layout[data-mode="lines"]:not(.viewing-bus):not(.picking-point){
+    grid-template-rows:minmax(0,1fr) minmax(0,42%);
+    transition:grid-template-rows .22s ease-out
+  }
+  .layout[data-mode="lines"].lines-expanded:not(.viewing-bus):not(.picking-point){
+    grid-template-rows:minmax(0,1fr) minmax(0,76%)
+  }
+  .layout[data-mode="lines"] .line-sheet-toggle{
+    display:flex;flex:none;align-items:center;justify-content:center;gap:6px;
+    position:relative;width:100%;height:28px;padding:8px 12px 2px;
+    border:0;background:#fff;color:var(--green);font-size:10px;font-weight:750;
+    touch-action:none;user-select:none;-webkit-user-select:none;cursor:ns-resize
+  }
+  .sheet-handle{position:absolute;top:4px;left:50%;transform:translateX(-50%);width:36px;height:3px;border-radius:5px;background:#cfb5ba}
+  .line-sheet-toggle svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .lines-expanded .line-sheet-toggle svg{transform:rotate(180deg)}
+  .layout[data-mode="lines"] .sidebar{overflow:hidden}
+  .layout[data-mode="lines"] .mode-tabs{padding-top:2px}
+  .layout[data-mode="lines"] .search-area{flex:none}
+  .layout[data-mode="lines"] .fleet-list{flex:1;overscroll-behavior-y:contain;overflow-anchor:none;-webkit-overflow-scrolling:touch}
+  .layout[data-mode="lines"]:not(.lines-expanded) .fleet{touch-action:pan-x}
+  .layout[data-mode="lines"].lines-expanded .fleet{touch-action:pan-y}
+  .layout[data-mode="lines"] .sidebar-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:5px}
+  .layout[data-mode="lines"] .sidebar-footer .source-status{min-width:0;gap:4px}
+  .layout[data-mode="lines"] .app-release{flex:none;gap:5px;white-space:nowrap}
+}
+@media(max-width:720px) and (max-height:700px){
+  .layout[data-mode="lines"]:not(.viewing-bus):not(.picking-point){grid-template-rows:minmax(0,1fr) minmax(0,48%)}
+  .layout[data-mode="lines"].lines-expanded:not(.viewing-bus):not(.picking-point){grid-template-rows:minmax(0,1fr) minmax(0,80%)}
+}
+@media(max-width:720px) and (prefers-reduced-motion:reduce){
+  .layout[data-mode="lines"]{transition:none!important}
+}

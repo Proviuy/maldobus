@@ -4,17 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#38040e">
-<meta name="maldobus-version" content="8">
+<meta name="maldobus-version" content="9">
 <meta name="description" content="Consultá los ómnibus de Maldonado en un solo mapa.">
 <title>Maldobus · Tu ómnibus, en el mapa</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%2338040e'/%3E%3Cpath d='M12 15q0-4 4-4h16q4 0 4 4v19H12z' fill='%23f8d8d9'/%3E%3Cpath d='M16 16h16v9H16z' fill='%2338040e'/%3E%3Ccircle cx='17' cy='31' r='2' fill='%2338040e'/%3E%3Ccircle cx='31' cy='31' r='2' fill='%2338040e'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha256-rMfkFFWoB2W1/Zx+4bgHim0WC7vKRVrq6FTeZclH1Z4=" crossorigin="anonymous"></script>
-<script defer src="app.js?v=8"></script>
-<script defer src="planner.js?v=8"></script>
-<script defer src="updater.js?v=8"></script>
+<script defer src="app.js?v=9"></script>
+<script defer src="planner.js?v=9"></script>
+<script defer src="sheet.js?v=9"></script>
+<script defer src="updater.js?v=9"></script>
 <style>
 .app-release{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:#96777a;margin-top:8px}.app-release button{font:inherit;font-size:11px;font-weight:700;color:#800e13;background:transparent;border:0;cursor:pointer;padding:4px 0}.app-update-notice{position:fixed;top:82px;right:16px;z-index:1800;max-width:calc(100% - 32px);display:flex;align-items:center;gap:12px;border:1px solid #e5cbd0;background:#fff;border-radius:10px;box-shadow:0 4px 18px #38040e25;padding:12px 14px;color:#250902}.app-update-notice strong,.app-update-notice small{display:block}.app-update-notice strong{font-size:13px}.app-update-notice small{font-size:11px;color:#7d6668;margin-top:3px}.app-update-notice button{font:inherit;font-size:12px;font-weight:700;background:#800e13;color:white;border:0;border-radius:7px;padding:8px 10px;cursor:pointer}.app-update-notice[hidden]{display:none!important}@media(max-width:720px){.app-release{margin-top:5px}.app-update-notice{top:65px;left:9px;right:9px;max-width:none;justify-content:space-between}}
 </style>
@@ -26,6 +27,7 @@
 </header>
 <main class="layout">
 <aside class="sidebar" aria-label="Buscar ómnibus">
+<button id="line-sheet-toggle" class="line-sheet-toggle" type="button" aria-controls="line-view" aria-expanded="false"><span class="sheet-handle" aria-hidden="true"></span><span id="line-sheet-label">Ampliar lista</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
 <nav class="mode-tabs" aria-label="Modo de búsqueda"><button type="button" class="mode-tab active" data-mode="trip" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 19 19 4M8 4h11v11M4 12v7h7"/></svg>Planificar viaje</button><button type="button" class="mode-tab" data-mode="lines" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 10h14M8 19v2m8-2v2M8 15h1m6 0h1"/></svg>Líneas</button></nav>
 <section class="trip-view" id="trip-view" aria-label="Planificador de viaje">
 <div id="trip-form" class="trip-form">
@@ -67,7 +69,7 @@
 <div id="fleet-list" class="fleet-list" aria-live="polite"><div class="empty"><div class="spinner"></div>Cargando posiciones…</div></div>
 </section>
 </div>
-<footer class="sidebar-footer"><div id="source-status" class="source-status"></div><div class="app-release"><span id="app-version">Versión 8</span><button id="update-app" type="button">Actualizar app ↻</button></div><p>Datos de las empresas de transporte. La ubicación puede presentar demoras.</p><details><summary>Fuentes oficiales</summary><a href="https://ip.codesa.com.uy/pub/seguimiento.htm" target="_blank" rel="noopener noreferrer">CODESA</a><a href="https://gps.maldonadoturismo.com/gps/seguimiento.html" target="_blank" rel="noopener noreferrer">Maldonado Turismo</a><a href="https://microltda.com/en-vivo" target="_blank" rel="noopener noreferrer">Micro Ltda.</a></details></footer>
+<footer class="sidebar-footer"><div id="source-status" class="source-status"></div><div class="app-release"><span id="app-version">Versión 9</span><button id="update-app" type="button">Actualizar app ↻</button></div><p>Datos de las empresas de transporte. La ubicación puede presentar demoras.</p><details><summary>Fuentes oficiales</summary><a href="https://ip.codesa.com.uy/pub/seguimiento.htm" target="_blank" rel="noopener noreferrer">CODESA</a><a href="https://gps.maldonadoturismo.com/gps/seguimiento.html" target="_blank" rel="noopener noreferrer">Maldonado Turismo</a><a href="https://microltda.com/en-vivo" target="_blank" rel="noopener noreferrer">Micro Ltda.</a></details></footer>
 </aside>
 <section class="map-area" aria-label="Mapa de ómnibus">
 <div id="map"></div>

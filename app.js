@@ -107,6 +107,7 @@ function renderQuickLines(){
 }
 function renderList(){
   renderQuickLines();
+  const list=$('fleet-list'),scrollTop=list.scrollTop;
   const rows=visible();$('visible-count').textContent=String(rows.length);
   if(!rows.length){$('fleet-list').innerHTML='<div class="empty"><strong>'+ (error?'No pudimos actualizar':(query||lineFilter)?'No hay coches de esa línea':loading&&!lastUpdate?'Cargando…':'Sin coches detectados')+'</strong>'+(error?'Revisá tu conexión o volvé a intentar.':(query||lineFilter)?'Probá otra línea o volvé a consultar cuando esté en circulación.':'Los servicios aparecerán cuando estén disponibles.')+'</div>';return}
   $('fleet-list').replaceChildren(...rows.map(b=>{
@@ -114,6 +115,8 @@ function renderList(){
     el.innerHTML='<span class="line-badge">'+escapeHtml(b.line)+'</span><span class="bus-copy"><strong>'+escapeHtml(b.dest)+'</strong><small>'+escapeHtml(companyShort[b.company])+(b.number?' · Coche '+escapeHtml(b.number):'')+(stale(b)||b.held?' · Datos antiguos':'')+'</small></span><span class="chev">›</span>';
     el.addEventListener('click',()=>selectBus(b.key));return el;
   }));
+  // Live refreshes must not return the user to the top of the lines list.
+  if(list.scrollTop!==scrollTop)list.scrollTop=scrollTop;
 }
 function iconFor(b){
   const classes='bus-pin '+(selected===b.key?'selected ':'')+(stale(b)||b.held?'stale':'');
@@ -371,15 +374,15 @@ function init(){
   map=L.map('map',{zoomControl:false}).setView([-34.912,-54.947],12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
   L.control.zoom({position:'bottomright'}).addTo(map);
-  $('search').addEventListener('input',()=>{query=$('search').value;lineFilter='';if(selected)closeDetail();else render()});
-  $('filters').addEventListener('click',e=>{const el=e.target.closest('[data-company]');if(!el)return;filter=el.dataset.company;lineFilter='';for(const c of $('filters').children){const yes=c===el;c.classList.toggle('active',yes);c.setAttribute('aria-pressed',String(yes))}if(selected)closeDetail();else render()});
-  $('quick-lines').addEventListener('click',e=>{const btn=e.target.closest('[data-line]');if(!btn)return;lineFilter=lineFilter===btn.dataset.line?'':btn.dataset.line;query='';$('search').value='';if(selected)closeDetail();render();fit()});
+  $('search').addEventListener('input',()=>{query=$('search').value;lineFilter='';$('fleet-list').scrollTop=0;if(selected)closeDetail();else render()});
+  $('filters').addEventListener('click',e=>{const el=e.target.closest('[data-company]');if(!el)return;filter=el.dataset.company;lineFilter='';$('fleet-list').scrollTop=0;for(const c of $('filters').children){const yes=c===el;c.classList.toggle('active',yes);c.setAttribute('aria-pressed',String(yes))}if(selected)closeDetail();else render()});
+  $('quick-lines').addEventListener('click',e=>{const btn=e.target.closest('[data-line]');if(!btn)return;lineFilter=lineFilter===btn.dataset.line?'':btn.dataset.line;query='';$('search').value='';$('fleet-list').scrollTop=0;if(selected)closeDetail();render();fit()});
   $('close').onclick=closeDetail;$('fit').onclick=fit;$('show-route').onclick=fit;
   $('refresh').onclick=()=>{if(Date.now()-lastManual<5000){notify('Esperá unos segundos antes de volver a actualizar.');return}lastManual=Date.now();refresh()};
   $('locate').onclick=()=>{if(typeof Trip!=='undefined'&&Trip.mode()==='trip'){Trip.locate();return}if(!navigator.geolocation){notify('Ubicación no disponible en este navegador.');return}navigator.geolocation.getCurrentPosition(p=>{if(userMarker)userMarker.remove();userMarker=L.circleMarker([p.coords.latitude,p.coords.longitude],{radius:7,color:'#2563eb',fillColor:'#2563eb',fillOpacity:1,weight:3}).addTo(map).bindTooltip('Tu ubicación');map.setView(userMarker.getLatLng(),15)},()=>notify('No se pudo acceder a tu ubicación. Revisá los permisos.'),{enableHighAccuracy:false,timeout:10000,maximumAge:30000})};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected)closeDetail()});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
-  if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
+  if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize({debounceMoveend:true})).observe($('map'));
   refresh();setInterval(()=>{if(!document.hidden)refresh()},15000);setInterval(()=>{if(!document.hidden&&selected){const b=fleet.find(x=>x.key===selected);if(b)updateGps(b)}},1000);
 }
 document.addEventListener('DOMContentLoaded',init);
