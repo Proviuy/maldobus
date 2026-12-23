@@ -1,0 +1,186 @@
+'use strict';
+const API = 'https://maldobus-api.jonathancorbo8.workers.dev';
+const companies = {
+  codesa:{name:'CODESA',color:'#3469dc',link:'https://ip.codesa.com.uy/pub/seguimiento.htm'},
+  turismo:{name:'Maldonado Turismo',color:'#168162',link:'https://gps.maldonadoturismo.com/gps/seguimiento.html'},
+  micro:{name:'Micro Ltda.',color:'#bc681d',link:'https://microltda.com/en-vivo'}
+};
+const $=id=>document.getElementById(id);
+const text=(v,f='')=>v===null||v===undefined||typeof v==='object'?f:String(v).trim()||f;
+const escapeHtml=v=>text(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=v=>text(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const valid=(la,lo)=>Number.isFinite(Number(la))&&Number.isFinite(Number(lo))&&la!==''&&lo!==''&&la!=null&&lo!=null&&Math.abs(Number(la))<=90&&Math.abs(Number(lo))<=180;
+const dateUY=(d,t)=>{
+  if(!d||!t)return null;
+  const m=text(d).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if(!m||!/^\d{2}:\d{2}(:\d{2})?$/.test(t))return null;
+  const n=Date.parse(m[3]+'-'+m[2]+'-'+m[1]+'T'+t+(t.length===5?':00':'')+'-03:00');
+  return Number.isFinite(n)?n:null;
+};
+const timestamp=v=>{if(!v)return null;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v);return Number.isFinite(n)?n:null};
+const alias=(line,trip)=>{
+  const t=Number(trip),l=String(line);
+  if(l==='7'&&[3,4].includes(t))return '7/24';
+  if(l==='9'&&[3,4].includes(t))return '9/12';
+  if(l==='12'&&[3,4].includes(t))return '13';
+  if(l==='241')return '25';
+  if(l==='24'&&t>=7&&t<=12)return '26';
+  return l;
+};
+function parseCodesa(xml){
+  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  if(doc.querySelector('parsererror')||!doc.querySelector('list'))throw Error('XML no válido');
+  return Array.from(doc.querySelectorAll('marker')).flatMap(m=>{
+    const g=k=>m.querySelector(k)?.textContent?.trim()||'';
+    const la=g('lat'),lo=g('lon'),line=g('lin'),trip=g('tra');
+    if(!valid(la,lo)||Number(line)<=0||['300','500'].includes(line)||!g('bus'))return [];
+    return [{company:'codesa',key:'codesa:'+g('bus'),number:g('bus'),line:alias(line,trip),rawLine:line,trip,dest:g('lnm')||'Destino no informado',lat:+la,lon:+lo,updated:dateUY(g('fec'),g('hor')),speed:g('vel')!==''?Number(g('vel')):null,heading:Number(g('rum')),routeId:line+'_'+trip,stop:g('p2n')}];
+  });
+}
+function parseTurismo(d){
+  if(!d?.ok||!Array.isArray(d.buses))throw Error('Respuesta no válida');
+  return d.buses.flatMap(b=>{
+    if(!valid(b.lat,b.lon)||!b.line||!(b.vehicleRef||b.busNumber))return [];
+    return [{company:'turismo',key:'turismo:'+text(b.vehicleRef||b.busNumber),number:text(b.busNumber||b.vehicleRef),line:text(b.line),dest:text(b.viaje,'Destino no informado'),lat:+b.lat,lon:+b.lon,routeId:text(b.routeId),updated:dateUY(b.fecha,b.horaAct)||timestamp(b.timestamp),speed:null,stop:text(b.currentStop)}];
+  });
+}
+function parseMicro(d){
+  if(!Array.isArray(d?.coches))throw Error('Respuesta no válida');
+  return d.coches.flatMap(b=>{
+    if(!valid(b.lat,b.lon)||!b.linea||!b.clave)return [];
+    return [{company:'micro',key:'micro:'+text(b.clave),number:text(b.interno||b.coche||b.clave),line:text(b.linea),dest:text(b.destino,'Destino no informado'),lat:+b.lat,lon:+b.lon,routeId:text(b.clave),sense:b.sentido,updated:timestamp(b.actualizado||b.fechaGPS||b.timestamp),speed:b.velocidad!=null&&Number.isFinite(Number(b.velocidad))?+b.velocidad:null}];
+  });
+}
+const parsers={codesa:parseCodesa,turismo:parseTurismo,micro:parseMicro};
+let fleet=[],sources={},filter='all',selected=null,query='',loading=false,lastUpdate=null,error=false,routeSeq=0,routeLayer=null,stopLayer=null,loadedRouteKey='',map,userMarker,first=true,routeMemo=new Map(),pins=new Map(),lastManual=0;
+const clock=new Intl.DateTimeFormat('es-UY',{timeZone:'America/Montevideo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+function age(t){if(!t)return 'Sin hora';const s=Math.max(0,Math.floor((Date.now()-t)/1000));return s<60?s+' s':s<3600?Math.floor(s/60)+' min':clock.format(t)}
+function stale(b){return b.updated&&Date.now()-b.updated>180000}
+function visible(){const q=norm(query).trim();return fleet.filter(b=>(filter==='all'||b.company===filter)&&(!q||norm([b.line,b.rawLine,b.dest,b.number,companies[b.company].name].join(' ')).includes(q))).sort((a,b)=>a.line.localeCompare(b.line,undefined,{numeric:true})||a.company.localeCompare(b.company))}
+function notify(message){$('notice').textContent=message;$('notice').hidden=!message;if(message)setTimeout(()=>{if($('notice').textContent===message)$('notice').hidden=true},5000)}
+function updateStatus(){
+  const all=Object.keys(companies),n=all.filter(c=>sources[c]===true).length;
+  $('global-dot').className='status-dot '+((!error&&n===3)?'live':(error||n===0)?'error':'');
+  $('global-status').textContent=loading&&!lastUpdate?'Conectando':error?'Sin actualizar':n===3?'En vivo':n?'Conexión parcial':'Sin datos';
+  $('update-time').textContent=lastUpdate?'Consulta: '+clock.format(lastUpdate):'Esperando datos GPS';
+  $('source-status').replaceChildren(...all.map(c=>{const el=document.createElement('span');el.className='source-label';el.innerHTML='<i class="source-light '+(sources[c]===true?'ok':sources[c]===false?'fail':'')+'"></i>'+escapeHtml(c==='turismo'?'Turismo':companies[c].name);el.title=sources[c]===true?'Fuente conectada':sources[c]===false?'No se pudo consultar':'Esperando datos';return el}));
+}
+function renderList(){
+  const rows=visible();$('visible-count').textContent=String(rows.length);
+  if(!rows.length){$('fleet-list').innerHTML='<div class="empty"><strong>'+ (error?'No pudimos actualizar':query?'No encontramos esa línea':loading&&!lastUpdate?'Cargando…':'Sin coches detectados')+'</strong>'+(error?'Revisá tu conexión o volvé a intentar.':query?'Probá otro número o destino.':'Los servicios aparecerán cuando estén disponibles.')+'</div>';return}
+  $('fleet-list').replaceChildren(...rows.map(b=>{
+    const el=document.createElement('button');el.className='bus-row'+(b.key===selected?' selected':'');el.style.setProperty('--company',companies[b.company].color);
+    el.innerHTML='<span class="line-badge">'+escapeHtml(b.line)+'</span><span class="bus-copy"><strong>'+escapeHtml(b.dest)+'</strong><small>'+escapeHtml(companies[b.company].name)+' · Coche '+escapeHtml(b.number)+(stale(b)||b.held?' · Datos antiguos':'')+'</small></span><span class="chev">›</span>';
+    el.addEventListener('click',()=>selectBus(b.key));return el;
+  }));
+}
+function iconFor(b){return L.divIcon({className:'bus-marker',html:'<div class="pin '+(selected===b.key?'selected ':'')+(stale(b)||b.held?'stale':'')+'" style="--company:'+companies[b.company].color+'">'+escapeHtml(b.line)+'</div>',iconSize:[44,32],iconAnchor:[22,28]})}
+function renderMap(){
+  const rows=visible(),show=selected?rows.filter(b=>b.key===selected):rows,keep=new Set(show.map(b=>b.key));
+  for(const [key,p] of pins)if(!keep.has(key)){p.remove();pins.delete(key)}
+  for(const b of show){
+    let p=pins.get(b.key);if(!p){p=L.marker([b.lat,b.lon],{icon:iconFor(b),title:'Línea '+b.line+' · '+b.dest,keyboard:true}).addTo(map);p.on('click',()=>selectBus(b.key));pins.set(b.key,p)}
+    else{p.setLatLng([b.lat,b.lon]);p.setIcon(iconFor(b))}
+  }
+  $('map-label').textContent=selected?'Recorrido seleccionado':rows.length?rows.length+' ómnibus visibles':'Maldonado y alrededores';
+}
+function render(){renderList();renderMap();updateStatus();if(selected){const b=fleet.find(x=>x.key===selected);if(b)renderDetail(b);else closeDetail()}}
+function fit(){if(routeLayer){map.fitBounds(routeLayer.getBounds(),{padding:[48,48],maxZoom:15});return}const list=visible();if(list.length)map.fitBounds(L.latLngBounds(list.map(b=>[b.lat,b.lon])),{padding:[55,55],maxZoom:14});else map.setView([-34.912,-54.947],12)}
+async function refresh(){
+  if(loading)return;
+  loading=true;$('refresh').disabled=true;
+  try{
+    const res=await fetch(API+'/',{signal:AbortSignal.timeout(14000)});if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();
+    if(!data.empresas||typeof data.empresas!=='object')throw Error('Datos no válidos');
+    const next=[];
+    for(const c of Object.keys(companies)){
+      try{const source=data.empresas[c];if(!source?.disponible)throw Error('Fuente no disponible');next.push(...parsers[c](source.datos));sources[c]=true}
+      catch{sources[c]=false;next.push(...fleet.filter(x=>x.company===c).map(x=>({...x,held:true})))}
+    }
+    fleet=next;lastUpdate=timestamp(data.actualizado)||Date.now();error=false;
+    render();if(first&&fleet.length){first=false;fit()}
+    const b=fleet.find(x=>x.key===selected);
+    if(b&&b.routeId&&loadedRouteKey!==b.company+':'+b.routeId)loadRoute(b,false);
+  }catch{error=true;for(const b of fleet)b.held=true;Object.keys(companies).forEach(c=>sources[c]=false);render()}
+  finally{loading=false;$('refresh').disabled=false;updateStatus()}
+}
+function renderDetail(b){
+  $('detail').hidden=false;$('detail-line').textContent=b.line;$('detail-line').style.setProperty('--company',companies[b.company].color);
+  $('detail-company').textContent=companies[b.company].name;$('detail-destination').textContent=b.dest;
+  $('detail-number').textContent=b.number||'—';$('detail-gps').textContent=(b.held?'Anterior · ':'')+age(b.updated);
+  $('detail-speed').textContent=b.speed!=null&&Number.isFinite(b.speed)?b.speed+' km/h':'—';
+  $('official-link').href=companies[b.company].link;
+}
+function clearRoute(){routeSeq++;loadedRouteKey='';if(routeLayer)routeLayer.remove();if(stopLayer)stopLayer.remove();routeLayer=stopLayer=null;$('show-route').disabled=true}
+function closeDetail(){selected=null;clearRoute();$('detail').hidden=true;renderMap();renderList()}
+function selectBus(key){
+  const b=fleet.find(x=>x.key===key);if(!b)return;selected=key;clearRoute();render();map.panTo([b.lat,b.lon]);loadRoute(b,true);
+}
+async function getRoute(path,as='json',memo=true){
+  if(memo&&routeMemo.has(path))return routeMemo.get(path);
+  const r=await fetch(API+path,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);
+  const v=as==='buffer'?await r.arrayBuffer():await r.json();if(memo)routeMemo.set(path,v);return v
+}
+async function readKml(buffer){
+  const bytes=new Uint8Array(buffer);let xml;
+  if(bytes[0]===80&&bytes[1]===75){if(!window.JSZip)throw Error('No se pudo cargar lector KMZ');const zip=await JSZip.loadAsync(buffer);const name=Object.keys(zip.files).find(k=>k.toLowerCase().endsWith('.kml'));if(!name)throw Error('KMZ sin KML');xml=await zip.file(name).async('string')}
+  else xml=new TextDecoder().decode(buffer);
+  const doc=new DOMParser().parseFromString(xml,'application/xml');if(doc.querySelector('parsererror'))throw Error('KML inválido');return doc
+}
+function coordList(txt){return text(txt).split(/\s+/).flatMap(p=>{const a=p.split(',');return valid(a[1],a[0])?[[+a[1],+a[0]]]:[]})}
+function linesFrom(doc){return Array.from(doc.querySelectorAll('LineString coordinates')).map(el=>coordList(el.textContent)).filter(a=>a.length>1)}
+function stopsFrom(doc){return Array.from(doc.querySelectorAll('Placemark')).flatMap(el=>{const c=el.querySelector('Point coordinates');if(!c)return [];const p=coordList(c.textContent)[0];return p?[{lat:p[0],lon:p[1],name:el.querySelector('name')?.textContent||'Parada'}]:[]})}
+function geoPaths(g){if(!g)return [];if(g.type==='Feature')return geoPaths(g.geometry);if(g.type==='FeatureCollection')return g.features.flatMap(geoPaths);if(g.type==='LineString')return [g.coordinates.map(c=>[c[1],c[0]])];if(g.type==='MultiLineString')return g.coordinates.map(a=>a.map(c=>[c[1],c[0]]));return []}
+async function routeFor(b){
+  if(!b.routeId)throw Error('La empresa no informó el recorrido de este coche.');
+  if(b.company==='codesa'){
+    const q='?line='+encodeURIComponent(b.rawLine)+'&trip='+encodeURIComponent(b.trip);
+    const route=await readKml(await getRoute('/route/codesa'+q,'buffer'));
+    const paths=linesFrom(route);if(!paths.length)throw Error('El recorrido está enlazado o no disponible en el archivo original.');
+    let stops=[];try{stops=stopsFrom(await readKml(await getRoute('/stops/codesa'+q,'buffer')))}catch{}
+    return {paths,stops};
+  }
+  if(b.company==='turismo'){
+    const d=await getRoute('/route/turismo');const r=d.routes?.[b.routeId];
+    if(!r?.paths)throw Error('No hay un recorrido publicado para este viaje.');
+    return {paths:r.paths,stops:[]};
+  }
+  const d=await getRoute('/route/micro?key='+encodeURIComponent(b.routeId),'json',false);
+  const g=d.trazado;let paths=geoPaths(g);
+  if(!paths.length&&Array.isArray(g)&&g.every(p=>Array.isArray(p)&&p.length>=2)){// only accept clearly valid latitude/longitude for Maldonado
+    if(g.every(p=>p[0]>-36&&p[0]<-33&&p[1]>-56&&p[1]<-53))paths=[g];
+    else if(g.every(p=>p[1]>-36&&p[1]<-33&&p[0]>-56&&p[0]<-53))paths=[g.map(p=>[p[1],p[0]])];
+  }
+  const stops=Array.isArray(d.paradas)?d.paradas.filter(p=>valid(p.lat,p.lon)).map(p=>({lat:+p.lat,lon:+p.lon,name:text(p.nombre,'Parada'),minutes:p.minutos})):[];return {paths,stops}
+}
+async function loadRoute(b,zoom){
+  const seq=++routeSeq;loadedRouteKey=b.company+':'+b.routeId;
+  $('route-status').textContent='Buscando recorrido oficial…';$('show-route').disabled=true;
+  try{
+    const r=await routeFor(b);if(seq!==routeSeq)return;
+    const paths=r.paths.filter(p=>Array.isArray(p)&&p.length>1&&p.every(x=>Array.isArray(x)&&valid(x[0],x[1])));
+    if(!paths.length)throw Error('Sin trazado confirmado para este viaje.');
+    if(routeLayer)routeLayer.remove();if(stopLayer)stopLayer.remove();
+    routeLayer=L.polyline(paths,{color:companies[b.company].color,weight:6,opacity:.85}).addTo(map);
+    stopLayer=L.layerGroup().addTo(map);
+    for(const s of r.stops||[])if(valid(s.lat,s.lon)){const m=L.circleMarker([s.lat,s.lon],{radius:4,color:'#143f35',weight:2,fillColor:'white',fillOpacity:1}).addTo(stopLayer);const el=document.createElement('div');el.textContent=s.name+(s.minutes!=null?' · Estimado: '+s.minutes+' min':'');m.bindPopup(el)}
+    $('route-status').textContent='Recorrido oficial'+(r.stops.length?' · '+r.stops.length+' paradas':' · Paradas no disponibles para esta unidad');
+    $('show-route').disabled=false;if(zoom)fit();
+  }catch(e){if(seq!==routeSeq)return;$('route-status').textContent='Recorrido no disponible. Consultá la fuente oficial para ver el trayecto.'}
+}
+function init(){
+  if(!window.L){$('global-status').textContent='Mapa no disponible';$('fleet-list').textContent='No se pudo cargar el mapa. Volvé a abrir la página.';return}
+  map=L.map('map',{zoomControl:false}).setView([-34.912,-54.947],12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+  L.control.zoom({position:'bottomright'}).addTo(map);
+  $('search').addEventListener('input',()=>{query=$('search').value;if(selected)closeDetail();else render()});
+  $('filters').addEventListener('click',e=>{const el=e.target.closest('[data-company]');if(!el)return;filter=el.dataset.company;for(const c of $('filters').children){const yes=c===el;c.classList.toggle('active',yes);c.setAttribute('aria-pressed',String(yes))}if(selected)closeDetail();else render()});
+  $('close').onclick=closeDetail;$('fit').onclick=fit;$('show-route').onclick=fit;
+  $('refresh').onclick=()=>{if(Date.now()-lastManual<5000){notify('Esperá unos segundos antes de volver a actualizar.');return}lastManual=Date.now();refresh()};
+  $('locate').onclick=()=>{if(!navigator.geolocation){notify('Ubicación no disponible en este navegador.');return}navigator.geolocation.getCurrentPosition(p=>{if(userMarker)userMarker.remove();userMarker=L.circleMarker([p.coords.latitude,p.coords.longitude],{radius:7,color:'#2563eb',fillColor:'#2563eb',fillOpacity:1,weight:3}).addTo(map).bindTooltip('Tu ubicación');map.setView(userMarker.getLatLng(),15)},()=>notify('No se pudo acceder a tu ubicación. Revisá los permisos.'),{enableHighAccuracy:false,timeout:10000,maximumAge:30000})};
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected)closeDetail()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+  if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
+  refresh();setInterval(()=>{if(!document.hidden)refresh()},15000);
+}
+document.addEventListener('DOMContentLoaded',init);
