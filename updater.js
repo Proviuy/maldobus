@@ -19,7 +19,7 @@
     u.searchParams.set('reload',String(Date.now()));
     return u;
   };
-  const protectedView=()=>!detail.hidden||document.activeElement?.id==='search';
+  const protectedView=()=>!detail.hidden||['search','trip-origin','trip-destination'].includes(document.activeElement?.id)||document.getElementById('trip-results')?.hidden===false;
   function launch(url){
     if(navigating)return;
     navigating=true;manual.disabled=true;apply.disabled=true;
@@ -27,7 +27,7 @@
   }
   async function applyPending(force=false){
     if(navigating||busy||!pending||document.hidden)return;
-    if(!force&&protectedView()){notice.hidden=false;message.textContent='Se actualizará cuando termines de consultar el ómnibus.';return;}
+    if(!force&&protectedView()){notice.hidden=false;message.textContent='Se actualizará cuando termines de consultar tu viaje.';return;}
     busy=true;
     try{
       // Only navigate once the actual new HTML is served, which prevents
@@ -58,8 +58,9 @@
   window.addEventListener('pageshow',()=>check(true));
   window.addEventListener('focus',()=>check());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)check(true)});
-  document.getElementById('search')?.addEventListener('blur',()=>{if(pending)applyPending()});
+  for(const id of ['search','trip-origin','trip-destination'])document.getElementById(id)?.addEventListener('blur',()=>{if(pending)applyPending()});
   new MutationObserver(()=>{if(detail.hidden&&pending)applyPending()}).observe(detail,{attributes:true,attributeFilter:['hidden']});
   setInterval(()=>check(),interval);
   check(true);
 })();
+

@@ -122,7 +122,7 @@ function iconFor(b){
   return L.divIcon({className:'bus-marker',html,iconSize:[54,50],iconAnchor:[27,24]});
 }
 function renderMap(){
-  const rows=visible(),show=selected?rows.filter(b=>b.key===selected):rows,keep=new Set(show.map(b=>b.key));
+  const rows=typeof Trip!=='undefined'?Trip.visibleUnits(visible()):visible(),show=selected?rows.filter(b=>b.key===selected):rows,keep=new Set(show.map(b=>b.key));
   for(const [key,p] of pins)if(!keep.has(key)){p.remove();pins.delete(key)}
   for(const b of show){
     let p=pins.get(b.key);if(!p){p=L.marker([b.lat,b.lon],{icon:iconFor(b),title:'Línea '+b.line+' · '+b.dest,keyboard:true}).addTo(map);p.on('click',()=>selectBus(b.key));pins.set(b.key,p)}
@@ -147,7 +147,8 @@ function fit(){
     map.fitBounds(bounds,{paddingTopLeft:mobile?[28,60]:[55,70],paddingBottomRight:mobile?[28,bottom]:[55,85],maxZoom:15});
     return;
   }
-  const list=visible();
+  if(typeof Trip!=='undefined'&&Trip.fitTrip())return;
+  const list=typeof Trip!=='undefined'?Trip.visibleUnits(visible()):visible();
   if(list.length)map.fitBounds(L.latLngBounds(list.map(b=>[b.lat,b.lon])),{padding:[55,55],maxZoom:14});
   else map.setView([-34.912,-54.947],12);
 }
@@ -162,12 +163,12 @@ async function refresh(){
       try{const source=data.empresas[c];if(!source?.disponible)throw Error('Fuente no disponible');next.push(...parsers[c](source.datos));sources[c]=true}
       catch{sources[c]=false;next.push(...fleet.filter(x=>x.company===c).map(x=>({...x,held:true})))}
     }
-    fleet=next;lastUpdate=timestamp(data.actualizado)||Date.now();error=false;
+    fleet=next;lastUpdate=timestamp(data.actualizado)||Date.now();error=false;if(typeof Trip!=='undefined')Trip.onGPS();
     render();if(first&&fleet.length){first=false;fit()}
     const b=fleet.find(x=>x.key===selected);
     if(b&&b.routeId&&loadedRouteKey!==routeKey(b))loadRoute(b,false);
   }catch{error=true;for(const b of fleet)b.held=true;Object.keys(companies).forEach(c=>sources[c]=false);render()}
-  finally{loading=false;$('refresh').disabled=false;updateStatus()}
+  finally{loading=false;$('refresh').disabled=false;updateStatus();if(error&&typeof Trip!=='undefined')Trip.onGPS()}
 }
 function routeKey(b){return [b.company,b.routeId,b.company==='micro'?b.dest+' '+b.via:'',summerLaBarra()?'verano':'normal'].join(':')}
 function journeyEnds(v){const p=text(v).split(/\s+[-–—→]\s+/);return p.length===2?{origin:p[0],destination:p[1]}:{}}
@@ -203,12 +204,13 @@ function closeDetail(){
   selected=null;clearRoute();$('detail').hidden=true;document.querySelector('.layout').classList.remove('viewing-bus');updateDetailSize();
   map.invalidateSize({pan:false});renderMap();renderList();
   if(previousView&&isMobile())map.setView(previousView.center,previousView.zoom,{animate:false});
-  previousView=null;
+  previousView=null;if(typeof Trip!=='undefined')Trip.afterDetail();
 }
 function selectBus(key){
+  if(typeof Trip!=='undefined'&&Trip.isPicking())return;
   const b=fleet.find(x=>x.key===key);if(!b)return;
   if(!selected&&isMobile())previousView={center:map.getCenter(),zoom:map.getZoom()};
-  selected=key;clearRoute();document.querySelector('.layout').classList.add('viewing-bus');render();
+  selected=key;if(typeof Trip!=='undefined')Trip.beforeDetail();clearRoute();document.querySelector('.layout').classList.add('viewing-bus');render();
   map.invalidateSize({pan:false});if(isMobile())fit();else map.panTo([b.lat,b.lon]);
   loadRoute(b,true);
 }
@@ -374,7 +376,7 @@ function init(){
   $('quick-lines').addEventListener('click',e=>{const btn=e.target.closest('[data-line]');if(!btn)return;lineFilter=lineFilter===btn.dataset.line?'':btn.dataset.line;query='';$('search').value='';if(selected)closeDetail();render();fit()});
   $('close').onclick=closeDetail;$('fit').onclick=fit;$('show-route').onclick=fit;
   $('refresh').onclick=()=>{if(Date.now()-lastManual<5000){notify('Esperá unos segundos antes de volver a actualizar.');return}lastManual=Date.now();refresh()};
-  $('locate').onclick=()=>{if(!navigator.geolocation){notify('Ubicación no disponible en este navegador.');return}navigator.geolocation.getCurrentPosition(p=>{if(userMarker)userMarker.remove();userMarker=L.circleMarker([p.coords.latitude,p.coords.longitude],{radius:7,color:'#2563eb',fillColor:'#2563eb',fillOpacity:1,weight:3}).addTo(map).bindTooltip('Tu ubicación');map.setView(userMarker.getLatLng(),15)},()=>notify('No se pudo acceder a tu ubicación. Revisá los permisos.'),{enableHighAccuracy:false,timeout:10000,maximumAge:30000})};
+  $('locate').onclick=()=>{if(typeof Trip!=='undefined'&&Trip.mode()==='trip'){Trip.locate();return}if(!navigator.geolocation){notify('Ubicación no disponible en este navegador.');return}navigator.geolocation.getCurrentPosition(p=>{if(userMarker)userMarker.remove();userMarker=L.circleMarker([p.coords.latitude,p.coords.longitude],{radius:7,color:'#2563eb',fillColor:'#2563eb',fillOpacity:1,weight:3}).addTo(map).bindTooltip('Tu ubicación');map.setView(userMarker.getLatLng(),15)},()=>notify('No se pudo acceder a tu ubicación. Revisá los permisos.'),{enableHighAccuracy:false,timeout:10000,maximumAge:30000})};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected)closeDetail()});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
   if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
