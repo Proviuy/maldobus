@@ -19,3 +19,14 @@ Prototipo de seguimiento de transporte público de Maldonado, Uruguay. Usa Leafl
 - La primera versión del Worker solo devuelve posiciones. La versión de worker.mjs añade rutas y no tiene secretos.
 
 Fuentes oficiales: [CODESA](https://ip.codesa.com.uy/pub/seguimiento.htm), [Maldonado Turismo](https://gps.maldonadoturismo.com/gps/seguimiento.html), [Micro Ltda.](https://microltda.com/en-vivo).
+
+## Publicación de una nueva versión web
+
+El acceso instalado en iPhone detecta nuevas versiones mediante `updater.js`. Cada vez que se cambie la interfaz (HTML, JS o CSS):
+
+1. Incrementar el número de `maldobus-version` en `index.html` y el texto de la versión visible.
+2. Cambiar el sufijo de versión de los recursos que se modificaron para invalidar su caché.
+3. Actualizar `version.json` con ese mismo número de versión, preferiblemente en el mismo commit que los archivos de la interfaz.
+4. Comprobar que GitHub Pages sirve el HTML y el manifiesto de versión nuevos. La caché de Pages puede retrasar unos minutos su propagación.
+
+La app comprueba el manifiesto cuando se abre, vuelve a estar visible y cada minuto mientras está activa. No recarga automáticamente si hay una ficha de coche abierta o si se está escribiendo una búsqueda; espera a que el usuario termine. No se añaden credenciales ni servicios externos.
