@@ -18,6 +18,7 @@ const dateUY=(d,t)=>{
   return Number.isFinite(n)?n:null;
 };
 const timestamp=v=>{if(!v)return null;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v);return Number.isFinite(n)?n:null};
+const toNumber=v=>{if(v===null||v===undefined||String(v).trim()==='')return null;const n=Number(String(v).trim().replace(',','.'));return Number.isFinite(n)?n:null};
 const alias=(line,trip)=>{
   const t=Number(trip),l=String(line);
   if(l==='7'&&[3,4].includes(t))return '7/24';
@@ -34,7 +35,7 @@ function parseCodesa(xml){
     const g=k=>m.querySelector(k)?.textContent?.trim()||'';
     const la=g('lat'),lo=g('lon'),line=g('lin'),trip=g('tra');
     if(!valid(la,lo)||Number(line)<=0||['300','500'].includes(line)||!g('bus'))return [];
-    return [{company:'codesa',key:'codesa:'+g('bus'),number:g('bus'),line:alias(line,trip),rawLine:line,trip,dest:g('lnm')||'Destino no informado',lat:+la,lon:+lo,updated:dateUY(g('fec'),g('hor')),speed:g('vel')!==''?Number(g('vel')):null,heading:Number(g('rum')),routeId:line+'_'+trip,stop:g('p2n')}];
+    return [{company:'codesa',key:'codesa:'+g('bus'),number:g('bus'),line:alias(line,trip),rawLine:line,trip,dest:g('lnm')||'Destino no informado',lat:+la,lon:+lo,updated:dateUY(g('fec'),g('hor')),speed:toNumber(g('vel')),occupancy:toNumber(g('poc')),delay:toNumber(g('reg')),heading:Number(g('rum')),routeId:line+'_'+trip,stop:g('p2n')}];
   });
 }
 function parseTurismo(d){
@@ -54,7 +55,11 @@ function parseMicro(d){
 const parsers={codesa:parseCodesa,turismo:parseTurismo,micro:parseMicro};
 let fleet=[],sources={},filter='all',selected=null,query='',loading=false,lastUpdate=null,error=false,routeSeq=0,routeLayer=null,routeHalo=null,stopLayer=null,loadedRouteKey='',map,userMarker,first=true,routeMemo=new Map(),pins=new Map(),lastManual=0;
 const clock=new Intl.DateTimeFormat('es-UY',{timeZone:'America/Montevideo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-function age(t){if(!t)return 'Sin hora';const s=Math.max(0,Math.floor((Date.now()-t)/1000));return s<60?s+' s':s<3600?Math.floor(s/60)+' min':clock.format(t)}
+function age(t){if(!t)return 'No informado';const s=Math.max(0,Math.floor((Date.now()-t)/1000));if(s<60)return 'Hace '+s+' s';if(s<3600)return 'Hace '+Math.floor(s/60)+' min';return 'Hace '+Math.floor(s/3600)+' h';}
+function updateGps(b){
+  $('detail-gps').textContent=age(b.updated);
+  $('detail-gps-clock').textContent=b.updated?(b.held?'Dato anterior · ':'')+clock.format(b.updated):'Sin hora GPS publicada';
+}
 function stale(b){return b.updated&&Date.now()-b.updated>180000}
 function visible(){const q=norm(query).trim();return fleet.filter(b=>(filter==='all'||b.company===filter)&&(!q||norm([b.line,b.rawLine,b.dest,b.number,companies[b.company].name].join(' ')).includes(q))).sort((a,b)=>a.line.localeCompare(b.line,undefined,{numeric:true})||a.company.localeCompare(b.company))}
 function notify(message){$('notice').textContent=message;$('notice').hidden=!message;if(message)setTimeout(()=>{if($('notice').textContent===message)$('notice').hidden=true},5000)}
@@ -112,8 +117,19 @@ async function refresh(){
 function renderDetail(b){
   $('detail').hidden=false;$('detail-line').textContent=b.line;$('detail-line').style.setProperty('--company',companies[b.company].color);
   $('detail-company').textContent=companies[b.company].name;$('detail-destination').textContent=b.dest;
-  $('detail-number').textContent=b.number||'—';$('detail-gps').textContent=(b.held?'Anterior · ':'')+age(b.updated);
+  $('detail-number').textContent=b.number||'—';updateGps(b);
   $('detail-speed').textContent=b.speed!=null&&Number.isFinite(b.speed)?b.speed+' km/h':'—';
+  const occ=Number.isFinite(b.occupancy)&&b.occupancy>=0?b.occupancy:null;
+  $('detail-occupancy').textContent=occ===null?'No informado':occ+'%';
+  const level=occ===null?'':occ<35?'Baja':occ<70?'Media':'Alta';
+  $('detail-occupancy-level').textContent=level;
+  $('detail-occupancy-level').title=occ===null?'':'Clasificación orientativa: baja < 35%; media 35–69%; alta ≥ 70%.';
+  $('occupancy-meter').hidden=occ===null;
+  if(occ!==null){$('occupancy-fill').style.width=Math.min(100,occ)+'%';$('occupancy-fill').dataset.level=occ<35?'low':occ<70?'medium':'high';$('occupancy-meter').setAttribute('aria-valuenow',String(Math.min(100,occ)));$('occupancy-meter').setAttribute('aria-valuetext',occ+'% · '+level)}
+  const delay=Number.isFinite(b.delay)?b.delay:null;
+  $('detail-delay').dataset.state=delay===null?'unknown':delay>0?'late':delay<0?'early':'ontime';
+  $('detail-delay').textContent=delay===null?'No informado':delay>0?'+'+delay+' min':delay<0?Math.abs(delay)+' min':'En hora';
+  $('detail-delay-note').textContent=delay===null?'No publicado por la fuente':delay>0?'Atrasado':delay<0?'Adelantado':'Respecto al horario';
   $('official-link').href=companies[b.company].link;
 }
 function clearRoute(){routeSeq++;loadedRouteKey='';if(routeLayer)routeLayer.remove();if(routeHalo)routeHalo.remove();if(stopLayer)stopLayer.remove();routeLayer=routeHalo=stopLayer=null;$('show-route').disabled=true}
@@ -166,8 +182,9 @@ async function loadRoute(b,zoom){
     const paths=r.paths.filter(p=>Array.isArray(p)&&p.length>1&&p.every(x=>Array.isArray(x)&&valid(x[0],x[1])));
     if(!paths.length)throw Error('Sin trazado confirmado para este viaje.');
     if(routeLayer)routeLayer.remove();if(routeHalo)routeHalo.remove();if(stopLayer)stopLayer.remove();
-    routeHalo=L.polyline(paths,{color:'#ffffff',weight:11,opacity:.95,interactive:false}).addTo(map);
-    routeLayer=L.polyline(paths,{color:companies[b.company].color,weight:7,opacity:1,interactive:false}).addTo(map);
+    const routeColor={codesa:'#f16d7a',turismo:'#f5b4c0',micro:'#ff887a'}[b.company];
+    routeHalo=L.polyline(paths,{color:'#250902',weight:11,opacity:1,interactive:false}).addTo(map);
+    routeLayer=L.polyline(paths,{color:routeColor,weight:7,opacity:1,interactive:false}).addTo(map);
     stopLayer=L.layerGroup().addTo(map);
     for(const s of r.stops||[])if(valid(s.lat,s.lon)){const m=L.circleMarker([s.lat,s.lon],{radius:4,color:'#38040e',weight:2,fillColor:'white',fillOpacity:1}).addTo(stopLayer);const el=document.createElement('div');el.textContent=s.name+(s.minutes!=null?' · Estimado: '+s.minutes+' min':'');m.bindPopup(el)}
     $('route-status').textContent='Recorrido oficial'+(r.stops.length?' · '+r.stops.length+' paradas':' · Paradas no disponibles para esta unidad');
@@ -187,6 +204,6 @@ function init(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected)closeDetail()});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
   if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
-  refresh();setInterval(()=>{if(!document.hidden)refresh()},15000);
+  refresh();setInterval(()=>{if(!document.hidden)refresh()},15000);setInterval(()=>{if(!document.hidden&&selected){const b=fleet.find(x=>x.key===selected);if(b)updateGps(b)}},1000);
 }
 document.addEventListener('DOMContentLoaded',init);
