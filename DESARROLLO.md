@@ -30,3 +30,9 @@ El acceso instalado en iPhone detecta nuevas versiones mediante `updater.js`. Ca
 4. Comprobar que GitHub Pages sirve el HTML y el manifiesto de versión nuevos. La caché de Pages puede retrasar unos minutos su propagación.
 
 La app comprueba el manifiesto cuando se abre, vuelve a estar visible y cada minuto mientras está activa. No recarga automáticamente si hay una ficha de coche abierta o si se está escribiendo una búsqueda; espera a que el usuario termine. No se añaden credenciales ni servicios externos.
+
+
+## Fuentes de recorridos y líneas (v6)
+- Accesos rápidos: catálogo oficial de [CODESA](https://www.codesa.com.uy/p/recorridos.html), catálogo de Maldonado Turismo y mapa oficial de Micro, complementados con las líneas recibidas por GPS. El filtro de línea es exacto.
+- Maldonado Turismo: `turismo-paradas.json` es una instantánea de nombres, coordenadas y asociaciones de paradas publicadas por la empresa, consultada el 23/12/2026. No contiene horarios estimados ni identificadores de coches. Actualizar esta instantánea si cambia el catálogo. Las paradas se seleccionan según el perfil de viaje y, si hay varias variantes sin identificar, solo se muestran las comunes. Los coches se identifican mediante numeración local por línea, no oficial.
+- Micro: se consulta el mapa oficial público `https://microltda.com/api/mapa/maldonado?v=2` desde el navegador. Se elige el sentido por el destino publicado y, si hay variantes, el trazado más cercano a la posición, señalando explícitamente la incertidumbre. Las paradas de la línea se filtran por proximidad al trazado; no representan una confirmación de que todos los coches paren en cada una. La salida solo se muestra si la empresa la publica; se enlazan los horarios oficiales. No se requiere cambiar el Worker ni agregar credenciales.
