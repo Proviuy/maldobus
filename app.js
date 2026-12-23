@@ -169,7 +169,7 @@ async function refresh(){
   }catch{error=true;for(const b of fleet)b.held=true;Object.keys(companies).forEach(c=>sources[c]=false);render()}
   finally{loading=false;$('refresh').disabled=false;updateStatus()}
 }
-function routeKey(b){return [b.company,b.routeId,b.company==='micro'?b.dest+' '+b.via:''].join(':')}
+function routeKey(b){return [b.company,b.routeId,b.company==='micro'?b.dest+' '+b.via:'',summerLaBarra()?'verano':'normal'].join(':')}
 function journeyEnds(v){const p=text(v).split(/\s+[-–—→]\s+/);return p.length===2?{origin:p[0],destination:p[1]}:{}}
 function renderDetail(b){
   $('detail').hidden=false;$('detail-line').textContent=b.line;$('detail-line').style.setProperty('--company',companies[b.company].color);
@@ -244,7 +244,64 @@ function distanceToPaths(point,paths){
   }
   return best;
 }
-async function routeFor(b){
+
+// Trazado de verano 2026/27: Resolución IDM 12187/2026 (15/12/2026 05:00–28/02/2027).
+// Geometría vial derivada de OpenStreetMap contributors, ODbL 1.0:
+// https://www.openstreetmap.org/copyright . Retorno por Jaureguiberry según disposición estival
+// y aviso oficial de Micro; línea 5 de CODESA por San Salvador, según su recorrido publicado.
+const BARRA_S2={"source":"OpenStreetMap contributors, ODbL 1.0 (consulta 2026-12-23); calles según resolución IDM 12187/2026 y avisos CODESA/Micro","east":[[-34.9092243,-54.8664426],[-34.9092814,-54.8663273],[-34.9094131,-54.8661631],[-34.9100787,-54.8658492],[-34.9105834,-54.8656396],[-34.9107478,-54.8655713],[-34.9110621,-54.8654069],[-34.9110818,-54.8653411],[-34.9110819,-54.8652875],[-34.9110766,-54.8652496],[-34.9110705,-54.8652267],[-34.911042,-54.864315],[-34.9112213,-54.8643003],[-34.9112915,-54.8642509],[-34.9113227,-54.8641685],[-34.91132,-54.8640964],[-34.9113062,-54.8627003],[-34.9113052,-54.8626561],[-34.9112888,-54.8619046],[-34.9112896,-54.8617776],[-34.9123161,-54.8617107],[-34.9124426,-54.8617067],[-34.9124979,-54.861705],[-34.9127223,-54.8616981],[-34.9127854,-54.8616962],[-34.9131733,-54.8616845],[-34.9135466,-54.8616732],[-34.9135871,-54.8614821],[-34.9135965,-54.8613346],[-34.9135861,-54.8611818],[-34.9135678,-54.8607675],[-34.9135548,-54.8601014],[-34.9135706,-54.8600129],[-34.9136134,-54.8599345],[-34.9136579,-54.8598607],[-34.9136894,-54.8597822],[-34.9137071,-54.8596832],[-34.9137931,-54.8588169],[-34.9138648,-54.8577001],[-34.9139605,-54.8563766],[-34.9140665,-54.85509],[-34.914154,-54.853939],[-34.9141524,-54.8538552],[-34.9141435,-54.8537714],[-34.9141227,-54.8536963],[-34.9140991,-54.8536373],[-34.913558,-54.8528406],[-34.9128878,-54.8519039],[-34.9124665,-54.8513339],[-34.9123105,-54.8512303],[-34.9123367,-54.8511214],[-34.9123494,-54.8510423],[-34.9123517,-54.8509606],[-34.9123266,-54.8507511],[-34.912135,-54.8497836],[-34.9130448,-54.8491155],[-34.9140108,-54.848427],[-34.9140674,-54.8483866],[-34.9142513,-54.8482948],[-34.9143482,-54.8482502],[-34.9142007,-54.8479638],[-34.9138107,-54.8471382],[-34.9137836,-54.8470857],[-34.9134573,-54.8464269],[-34.9131868,-54.8459361],[-34.9131168,-54.845817],[-34.9130829,-54.8457623],[-34.9128788,-54.8454211],[-34.9124895,-54.8448712]],"west":[[-34.9122726,-54.8447495],[-34.9127997,-54.8454828],[-34.9129796,-54.845782],[-34.9116372,-54.8465322],[-34.9110141,-54.8468907],[-34.9101087,-54.8473822],[-34.9099831,-54.8474501],[-34.9090327,-54.8479682],[-34.908047,-54.8485097],[-34.9080963,-54.8486317],[-34.9082859,-54.84914],[-34.9086155,-54.8499934],[-34.9086506,-54.8499748],[-34.9095909,-54.8494749],[-34.9090783,-54.848089],[-34.9098896,-54.8476409],[-34.910031,-54.8475628],[-34.9110549,-54.8469972],[-34.9116015,-54.8483736],[-34.912135,-54.8497836],[-34.9123266,-54.8507511],[-34.9123517,-54.8509606],[-34.9123494,-54.8510423],[-34.9123367,-54.8511214],[-34.9123105,-54.8512303],[-34.9124665,-54.8513339],[-34.9128878,-54.8519039],[-34.913558,-54.8528406],[-34.9140991,-54.8536373],[-34.9141227,-54.8536963],[-34.9141435,-54.8537714],[-34.9141524,-54.8538552],[-34.914154,-54.853939],[-34.9140665,-54.85509],[-34.9139605,-54.8563766],[-34.9138648,-54.8577001],[-34.9137931,-54.8588169],[-34.9137071,-54.8596832],[-34.9136894,-54.8597822],[-34.9136579,-54.8598607],[-34.9136134,-54.8599345],[-34.9135706,-54.8600129],[-34.9135548,-54.8601014],[-34.9135678,-54.8607675],[-34.9135861,-54.8611818],[-34.9135965,-54.8613346],[-34.9135871,-54.8614821],[-34.9135466,-54.8616732],[-34.9131733,-54.8616845],[-34.9127854,-54.8616962],[-34.9127223,-54.8616981],[-34.9124979,-54.861705],[-34.9124426,-54.8617067],[-34.9123161,-54.8617107],[-34.9112896,-54.8617776],[-34.9107898,-54.8617799],[-34.9105832,-54.8617895],[-34.9099168,-54.8618288],[-34.9092316,-54.8618584],[-34.9092749,-54.8627543],[-34.9093044,-54.8638069],[-34.9093081,-54.8643786],[-34.9093057,-54.8649761],[-34.909298,-54.8650205],[-34.9092869,-54.8650844],[-34.9092867,-54.8651312],[-34.9092798,-54.8652665],[-34.9092766,-54.8654992],[-34.9092656,-54.8656103],[-34.9092305,-54.8660358],[-34.9091736,-54.8664366]],"westSimple":[[-34.9122726,-54.8447495],[-34.9127997,-54.8454828],[-34.9129796,-54.845782],[-34.9130481,-54.8458999],[-34.9131568,-54.8460825],[-34.9137218,-54.8471993],[-34.913777,-54.8473083],[-34.914119,-54.8480225],[-34.9141112,-54.8482081],[-34.9140674,-54.8483866],[-34.9140108,-54.848427],[-34.9130448,-54.8491155],[-34.912135,-54.8497836],[-34.9123266,-54.8507511],[-34.9123517,-54.8509606],[-34.9123494,-54.8510423],[-34.9123367,-54.8511214],[-34.9123105,-54.8512303],[-34.9124665,-54.8513339],[-34.9128878,-54.8519039],[-34.913558,-54.8528406],[-34.9140991,-54.8536373],[-34.9141227,-54.8536963],[-34.9141435,-54.8537714],[-34.9141524,-54.8538552],[-34.914154,-54.853939],[-34.9140665,-54.85509],[-34.9139605,-54.8563766],[-34.9138648,-54.8577001],[-34.9137931,-54.8588169],[-34.9137071,-54.8596832],[-34.9136894,-54.8597822],[-34.9136579,-54.8598607],[-34.9136134,-54.8599345],[-34.9135706,-54.8600129],[-34.9135548,-54.8601014],[-34.9135678,-54.8607675],[-34.9135861,-54.8611818],[-34.9135965,-54.8613346],[-34.9135871,-54.8614821],[-34.9135466,-54.8616732],[-34.9131733,-54.8616845],[-34.9127854,-54.8616962],[-34.9127223,-54.8616981],[-34.9124979,-54.861705],[-34.9124426,-54.8617067],[-34.9123161,-54.8617107],[-34.9112896,-54.8617776],[-34.9107898,-54.8617799],[-34.9105832,-54.8617895],[-34.9099168,-54.8618288],[-34.9092316,-54.8618584],[-34.9092749,-54.8627543],[-34.9093044,-54.8638069],[-34.9093081,-54.8643786],[-34.9093057,-54.8649761],[-34.909298,-54.8650205],[-34.9092869,-54.8650844],[-34.9092867,-54.8651312],[-34.9092798,-54.8652665],[-34.9092766,-54.8654992],[-34.9092656,-54.8656103],[-34.9092305,-54.8660358],[-34.9091736,-54.8664366]],"stopsEast":[{"lat":-34.9136216666667,"lon":-54.8610216666667,"name":"2351 ESC 19 LA BARRA"},{"lat":-34.9138066666667,"lon":-54.85890999999999,"name":"2352 LAS SIRENAS"},{"lat":-34.9140733333333,"lon":-54.8551916666667,"name":"2353 LAS BRISAS"},{"lat":-34.9124516666667,"lon":-54.8513116666667,"name":"2354 EL PEDREGAL"}],"stopsWest":[{"lat":-34.9131066666667,"lon":-54.84904000000001,"name":"2340 C. DE SANTANDER"},{"lat":-34.9123516666667,"lon":-54.85103,"name":"2341 EL PEDREGAL"},{"lat":-34.9140266666667,"lon":-54.8552516666667,"name":"2342 LAS BRISAS"},{"lat":-34.913775,"lon":-54.8587416666667,"name":"2343 LAS SIRENAS"},{"lat":-34.9135366666667,"lon":-54.8605516666667,"name":"2344 ESCUELA 19"},{"lat":-34.9095716666667,"lon":-54.8618116666667,"name":"2345 JULIO SOSA"},{"lat":-34.90928,"lon":-54.86431166666669,"name":"2346 T. ETCHEVERRY"}]};
+const summerLaBarra=(t=Date.now())=>t>=Date.parse('2026-12-15T05:00:00-03:00')&&t<Date.parse('2027-03-01T00:00:00-03:00');
+function nearestRoutePoint(point,path){
+  const [lat,lon]=point,sy=111320,sx=sy*Math.cos(lat*Math.PI/180);
+  let best={distance:Infinity};
+  for(let i=0;i<path.length-1;i++){
+    const a=path[i],b=path[i+1],ax=(a[1]-lon)*sx,ay=(a[0]-lat)*sy,dx=(b[1]-a[1])*sx,dy=(b[0]-a[0])*sy;
+    const den=dx*dx+dy*dy,t=den?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/den)):0;
+    const distance=Math.hypot(ax+t*dx,ay+t*dy);
+    if(distance<best.distance)best={distance,index:i,t,order:i+t,point:[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]};
+  }
+  return best;
+}
+function laBarraChange(b,r,now=Date.now()){
+  if(!summerLaBarra(now)||!Array.isArray(r.paths))return r;
+  let directions=new Set();
+  const paths=r.paths.map(path=>{
+    if(!Array.isArray(path)||path.length<2)return path;
+    const west=b.company==='codesa'&&(b.rawLine||b.line)==='5'?BARRA_S2.westSimple:BARRA_S2.west;
+    for(const [dir,detour] of [['east',BARRA_S2.east],['west',west]]){
+      const start=nearestRoutePoint(detour[0],path),end=nearestRoutePoint(detour[detour.length-1],path);
+      // Only replace routes that actually span the entire La Barra section in this direction.
+      if(start.distance>85||end.distance>85||start.order>=end.order||end.order-start.order<1)continue;
+      const old=path.slice(start.index+1,end.index+1);
+      // Avoid erasing long services that return via another area between the endpoints.
+      if(!old.length||old.some(p=>p[0]<-34.920||p[0]>-34.903||p[1]<-54.869||p[1]>-54.842))continue;
+      directions.add(dir);
+      // If the source already follows the full summer detour, leave its native geometry intact.
+      if(detour.every(p=>distanceToPaths(p,[path])<45))return path;
+      return [...path.slice(0,start.index+1),start.point,...detour,end.point,...path.slice(end.index+1)];
+    }
+    return path;
+  });
+  if(!directions.size)return r;
+  // In this bounded zone, omit stops that are more than 75 m from the summer route.
+  const inAtajo=s=>s.lat>-34.9175&&s.lat<-34.906&&s.lon>-54.8662&&s.lon<-54.8440;
+  let stops=(r.stops||[]).filter(s=>!inAtajo(s)||distanceToPaths([s.lat,s.lon],paths)<=75);
+  // Turismo publishes winter stops only here. These are actual common physical stops
+  // from the CODESA KML, shown as references, not as a company-confirmed boarding list.
+  if(b.company==='turismo')for(const dir of directions){
+    const common=dir==='east'?BARRA_S2.stopsEast:BARRA_S2.stopsWest;
+    for(const stop of common){
+      if(distanceToPaths([stop.lat,stop.lon],paths)>75||stops.some(p=>Math.hypot((p.lat-stop.lat)*111320,(p.lon-stop.lon)*91200)<40))continue;
+      stops.push({...stop,name:stop.name.replace(/^\d+\s+/,'')+' · Parada del atajo (referencia)'});
+    }
+  }
+  const uncertain=r.status?.includes('no confirmada');
+  const status='Recorrido de verano · Atajo de La Barra'+(uncertain?' · variante no confirmada':'');
+  return {...r,paths,stops,status,stopLabel:b.company==='turismo'?'paradas (atajo de referencia)':r.stopLabel||'paradas'};
+}
+
+async function routeFor(b){return laBarraChange(b,await baseRouteFor(b));}
+async function baseRouteFor(b){
   if(!b.routeId)throw Error('La empresa no informó el recorrido de este coche.');
   if(b.company==='codesa'){
     const q='?line='+encodeURIComponent(b.rawLine)+'&trip='+encodeURIComponent(b.trip);
